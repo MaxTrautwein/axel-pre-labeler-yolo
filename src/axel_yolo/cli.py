@@ -1,0 +1,174 @@
+"""Command line: `axel-yolo dataset | render | to-prelabel | predict`."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from axel_yolo import __version__
+from axel_yolo.render import RenderParams
+
+
+def _progress(quiet: bool):
+    if quiet:
+        return None
+
+    def show(i: int, n: int, info: dict) -> None:
+        what = info.get("skipped")
+        tail = f"skipped: {what}" if what else "ok"
+        name = f"{info.get('day', '')}/{info.get('vehicle_id', info.get('file', ''))}"
+        print(f"[{i}/{n}] {name} {tail}", file=sys.stderr, flush=True)
+
+    return show
+
+
+def _render_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("rendering")
+    g.add_argument("--px-per-m", type=float, default=100.0, help="image scale (default 100)")
+    g.add_argument(
+        "--point-size", type=float, default=1.0, help="point size multiplier (default 1)"
+    )
+    g.add_argument(
+        "--allow-other-transform",
+        action="store_true",
+        help="also use selected_frames.pcd whose transform.json matrix differs from the "
+        "aggregate's",
+    )
+
+
+def _params(a: argparse.Namespace) -> RenderParams:
+    return RenderParams(px_per_m=a.px_per_m, point_size=a.point_size)
+
+
+def _summary(report: dict) -> None:
+    counts = report.get("counts")
+    if counts is None:
+        counts = {k: len(v) for k, v in report.items() if isinstance(v, list)}
+    reasons: dict[str, int] = {}
+    for s in report.get("skipped", []):
+        reasons[s["skipped"]] = reasons.get(s["skipped"], 0) + 1
+    print(json.dumps({"counts": counts, "skipped_by_reason": reasons}, indent=2))
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="axel-yolo",
+        description="axel-labeler export <-> Ultralytics YOLO instance segmentation",
+    )
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("-q", "--quiet", action="store_true", help="no per-vehicle progress")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("dataset", help="export folder -> YOLO segmentation dataset")
+    p.add_argument("export_dir", type=Path, help="EXPORT_DIR/<timestamp> with manifest.json")
+    p.add_argument("--out", type=Path, required=True, help="dataset folder")
+    p.add_argument("--pcd-dir", type=Path, help="PCD_DIR (default: roots.pcd of the manifest)")
+    p.add_argument(
+        "--status",
+        nargs="+",
+        default=["ok"],
+        choices=["ok", "not_ok", "bad_data", "unreviewed"],
+        help="review statuses to use (default: ok)",
+    )
+    p.add_argument("--val-fraction", type=float, default=0.2)
+    p.add_argument("--seed", default="", help="changes the train/val split")
+    p.add_argument("-j", "--jobs", type=int, help="worker processes (default: all cores)")
+    _render_args(p)
+
+    p = sub.add_parser("render", help="PCD_DIR -> side-view images + metadata (no labels needed)")
+    p.add_argument("pcd_dir", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--day", nargs="+", help="only these day folders (YYYY-MM-DD)")
+    p.add_argument("--skip-done", action="store_true", help="skip vehicles rendered already")
+    p.add_argument("-j", "--jobs", type=int, help="worker processes (default: all cores)")
+    _render_args(p)
+
+    p = sub.add_parser("to-prelabel", help="YOLO txt predictions of rendered images -> prelabels")
+    p.add_argument("renders", type=Path, help="output folder of `axel-yolo render`")
+    p.add_argument("predictions", type=Path, help="folder with <name>.txt (save_txt=True)")
+    p.add_argument("--pcd-dir", type=Path, required=True, help="PCD_DIR (ground truth, sha256)")
+    p.add_argument(
+        "--prelabel-dir", type=Path, required=True, help="writes <day>/<uuid>.prelabel.json"
+    )
+    p.add_argument("--conf", type=float, default=0.25, help="minimum confidence (default 0.25)")
+    p.add_argument("--skip-done", action="store_true", help="keep existing prelabel files")
+
+    p = sub.add_parser("predict", help="PCD_DIR -> prelabels with a trained YOLO model")
+    p.add_argument("pcd_dir", type=Path)
+    p.add_argument("--weights", type=Path, required=True, help="trained model, e.g. best.pt")
+    p.add_argument(
+        "--prelabel-dir", type=Path, required=True, help="writes <day>/<uuid>.prelabel.json"
+    )
+    p.add_argument("--day", nargs="+", help="only these day folders (YYYY-MM-DD)")
+    p.add_argument("--conf", type=float, default=0.25, help="minimum confidence (default 0.25)")
+    p.add_argument("--imgsz", type=int, default=1280, help="inference size (default 1280)")
+    p.add_argument("--device", help="e.g. cpu, 0")
+    p.add_argument("--skip-done", action="store_true", help="keep existing prelabel files")
+    p.add_argument("--save-renders", type=Path, help="also save the rendered images here")
+    _render_args(p)
+
+    a = parser.parse_args(argv)
+    progress = _progress(a.quiet)
+
+    if a.cmd == "dataset":
+        from axel_yolo.dataset import build_dataset
+
+        report = build_dataset(
+            a.export_dir,
+            a.out,
+            pcd_dir=a.pcd_dir,
+            statuses=a.status,
+            val_fraction=a.val_fraction,
+            seed=a.seed,
+            params=_params(a),
+            allow_other_transform=a.allow_other_transform,
+            jobs=a.jobs,
+            progress=progress,
+        )
+    elif a.cmd == "render":
+        from axel_yolo.infer import render_dir
+
+        report = render_dir(
+            a.pcd_dir,
+            a.out,
+            days=a.day,
+            params=_params(a),
+            allow_other_transform=a.allow_other_transform,
+            skip_done=a.skip_done,
+            jobs=a.jobs,
+            progress=progress,
+        )
+    elif a.cmd == "to-prelabel":
+        from axel_yolo.infer import predictions_to_prelabels
+
+        report = predictions_to_prelabels(
+            a.renders,
+            a.predictions,
+            a.pcd_dir,
+            a.prelabel_dir,
+            min_conf=a.conf,
+            skip_done=a.skip_done,
+            progress=progress,
+        )
+    else:
+        from axel_yolo.infer import predict
+
+        report = predict(
+            a.weights,
+            a.pcd_dir,
+            a.prelabel_dir,
+            days=a.day,
+            min_conf=a.conf,
+            imgsz=a.imgsz,
+            device=a.device,
+            params=_params(a),
+            allow_other_transform=a.allow_other_transform,
+            skip_done=a.skip_done,
+            save_renders=a.save_renders,
+            progress=progress,
+        )
+    _summary(report)
+
+
+if __name__ == "__main__":
+    main()

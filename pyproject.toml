@@ -1,0 +1,59 @@
+[project]
+name = "axel-yolo"
+version = "0.1.0"
+description = "Convert axel-labeler exports to YOLO instance segmentation data, and YOLO predictions back to axel-labeler prelabels"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Max Trautwein" }]
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+    "pillow>=11.0",
+    "pypcd4>=1.5.1",
+]
+
+[project.optional-dependencies]
+# torch/torchvision are listed directly so that [tool.uv.sources] can point them at the cu128 index
+yolo = [
+    "ultralytics>=8.4",
+    "torch>=2.7",
+    "torchvision>=0.22",
+]
+
+# CUDA 12.x drivers (e.g. 12.2): the PyPI torch wheels are built for a newer CUDA; the cu128 builds
+# run on any CUDA 12 driver. macOS has no CUDA builds and keeps the PyPI wheels.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }]
+torchvision = [
+    { index = "pytorch-cu128", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[project.scripts]
+axel-yolo = "axel_yolo.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.23",
+    "pytest>=8.3",
+    "ruff>=0.12",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "N"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

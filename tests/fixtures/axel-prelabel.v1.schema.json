@@ -1,0 +1,344 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "axel-prelabel.v1.schema.json",
+  "$defs": {
+    "GroundTruth": {
+      "additionalProperties": false,
+      "description": "Weighing-station axle spacing, copied 1:1 from the database.",
+      "properties": {
+        "axle_space": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Verbatim weighing-station database value: ';'-separated centimetres, one value per axle on the ground. null if the database field is empty.",
+          "title": "Axle Space"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where the value comes from, e.g. 'DB.Table'.",
+          "title": "Source"
+        },
+        "weighing_data_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Id of the database row, for traceability.",
+          "title": "Weighing Data Id"
+        }
+      },
+      "required": [
+        "axle_space",
+        "source",
+        "weighing_data_id"
+      ],
+      "title": "GroundTruth",
+      "type": "object"
+    },
+    "GtDependence": {
+      "additionalProperties": false,
+      "description": "Whether the proposed axles of each type were placed using `ground_truth.axle_space`.",
+      "properties": {
+        "axle": {
+          "description": "The regular axles were placed using the GT spacing.",
+          "title": "Axle",
+          "type": "boolean"
+        },
+        "lift_axle": {
+          "description": "The lift axles were placed using the GT spacing.",
+          "title": "Lift Axle",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "axle",
+        "lift_axle"
+      ],
+      "title": "GtDependence",
+      "type": "object"
+    },
+    "GtIncorrectClaim": {
+      "additionalProperties": false,
+      "description": "The prelabeler's statement that the ground truth is wrong.",
+      "properties": {
+        "reason": {
+          "default": "",
+          "description": "Short free text, shown in the labeler.",
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "title": "GtIncorrectClaim",
+      "type": "object"
+    },
+    "PrelabelAxle": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "axle",
+            "lift_axle"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "y": {
+          "description": "Wheel centre along the vehicle (m), = pcd x.",
+          "title": "Y",
+          "type": "number"
+        },
+        "z": {
+          "description": "Wheel centre height above ground (m), = pcd z.",
+          "exclusiveMinimum": 0,
+          "title": "Z",
+          "type": "number"
+        },
+        "radius": {
+          "description": "Wheel radius (m).",
+          "exclusiveMinimum": 0,
+          "title": "Radius",
+          "type": "number"
+        },
+        "x_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lateral start of the wheel set (m), = -pcd y.",
+          "title": "X Min"
+        },
+        "x_max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lateral end of the wheel set (m), = -pcd y.",
+          "title": "X Max"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tool-specific confidence score.",
+          "title": "Score"
+        }
+      },
+      "required": [
+        "type",
+        "y",
+        "z",
+        "radius",
+        "x_min",
+        "x_max",
+        "score"
+      ],
+      "title": "PrelabelAxle",
+      "type": "object"
+    },
+    "PrelabelPcd": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "File name of the PCD the prelabel was computed on.",
+          "title": "File",
+          "type": "string"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "SHA-256 of that PCD file, if known.",
+          "title": "Sha256"
+        }
+      },
+      "required": [
+        "file",
+        "sha256"
+      ],
+      "title": "PrelabelPcd",
+      "type": "object"
+    },
+    "PrelabelTool": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Tool name, e.g. 'my-prelabeler'.",
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tool version, e.g. a git commit.",
+          "title": "Version"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "title": "PrelabelTool",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One prelabel file `<day>/<vehicle_id>.prelabel.json` (aggregate),\n`<day>/<vehicle_id>/frame_<n>.prelabel.json` (single frame) or\n`<day>/<vehicle_id>/selected_frames.prelabel.json` (the selected frames in one cloud, compared\nonly), written by the prelabeler.",
+  "properties": {
+    "format": {
+      "const": "axel-prelabel",
+      "default": "axel-prelabel",
+      "title": "Format",
+      "type": "string"
+    },
+    "format_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Format Version",
+      "type": "integer"
+    },
+    "vehicle_id": {
+      "title": "Vehicle Id",
+      "type": "string"
+    },
+    "frame_index": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Index n of the single frame `<vehicle_id>/frame_<n>.pcd` the prelabel is for; null for the aggregate `<vehicle_id>.pcd` and for `<vehicle_id>/selected_frames.pcd`.",
+      "title": "Frame Index"
+    },
+    "pcd": {
+      "$ref": "#/$defs/PrelabelPcd"
+    },
+    "tool": {
+      "$ref": "#/$defs/PrelabelTool"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "ground_truth": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GroundTruth"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "null if no weighing record was found for this vehicle."
+    },
+    "ground_truth_incorrect": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GtIncorrectClaim"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Set if the prelabeler is sure that `ground_truth.axle_space` does not describe the vehicle in the PCD (`ground_truth` itself stays verbatim); only with a `ground_truth`."
+    },
+    "depends_on_ground_truth": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GtDependence"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Whether the proposed axles were placed using the GT spacing, per axle type; null if unknown (counts as dependent)."
+    },
+    "axles": {
+      "description": "Proposed axles, any order.",
+      "items": {
+        "$ref": "#/$defs/PrelabelAxle"
+      },
+      "title": "Axles",
+      "type": "array"
+    },
+    "tool_meta": {
+      "additionalProperties": true,
+      "description": "Free-form tool data (fit parameters, debug values).",
+      "title": "Tool Meta",
+      "type": "object"
+    }
+  },
+  "required": [
+    "format",
+    "format_version",
+    "vehicle_id",
+    "frame_index",
+    "pcd",
+    "tool",
+    "created_at",
+    "ground_truth",
+    "ground_truth_incorrect",
+    "depends_on_ground_truth",
+    "axles",
+    "tool_meta"
+  ],
+  "title": "AxelPrelabel",
+  "type": "object"
+}
