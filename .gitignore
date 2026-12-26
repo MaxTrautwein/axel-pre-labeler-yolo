@@ -10,3 +10,6 @@ wheels/
 .venv
 runs/
 *.pt
+
+# datasets, renders and experiment output
+data/

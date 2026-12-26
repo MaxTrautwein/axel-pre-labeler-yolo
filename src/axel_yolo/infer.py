@@ -34,6 +34,8 @@ def _tool_meta(meta: ImageMeta, raw: int, **extra) -> dict:
     return {
         "source": meta.source.rsplit("/", 1)[-1],
         "source_sha256": meta.source_sha256,
+        "points": meta.points,
+        "color": meta.color,
         "px_per_m": meta.px_per_m,
         "image": {"width": meta.width, "height": meta.height},
         "detections": raw,

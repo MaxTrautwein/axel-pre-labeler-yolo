@@ -65,6 +65,49 @@ Train with Ultralytics:
 uv run yolo segment train data=data/axles/data.yaml model=yolo26n-seg.pt imgsz=1280 rect=True device=0
 ```
 
+## Image variants
+
+The image can be rendered from another point source and coloured another way. The defaults give the
+images described above.
+
+| Flag | Values |
+|---|---|
+| `--points` | `selected_frames` (default), `aggregate` (`<day>/<uuid>.pcd`: no transform check, so vehicles without selected frames are used too) |
+| `--color` | `reflectivity` (default), `depth`, `refl_depth` |
+
+- `depth` colours the depth behind the vehicle's near side. A narrow window around the wheels
+  gets the whole turbo spectrum, so tyre, rim and hub get different colours. Nearer points are
+  drawn over deeper ones, and anything deeper than the window is one grey.
+  - The near side is the 99th percentile of x over the points up to 0.8 m high, within ±0.75 m
+    along the vehicle. A trailer that runs further from the sensor than its tractor, or a body that
+    stands out over the wheels, gets its own reference.
+  - The window is −2 to 20 cm behind it (`--depth-window NEAR FAR`). `--depth-beyond hide` drops
+    the deeper points instead of drawing them grey. `--depth-ref-half-width 0` takes one reference
+    for the whole vehicle.
+- `refl_depth`: the depth colour, darker for less reflective points.
+
+Use the same flags for `render` and `predict` as for training. The prelabel's `tool_meta` and the
+image metadata record `points` and `color`.
+
+One dataset per variant, with the same vehicles and split in each (a vehicle that fails in any
+variant is left out of all):
+
+```bash
+uv run axel-yolo dataset /mnt/share/export/20260101-120000 --out data/variants --variants all
+uv run yolo segment train data=data/variants/aggregate-depth/data.yaml model=yolo26n-seg.pt imgsz=1280 rect=True device=0
+```
+
+`--variants` takes `all` or `<points>:<color> …`, e.g. `--variants selected_frames:reflectivity aggregate:depth`.
+
+To compare the variants by eye:
+
+```bash
+uv run axel-yolo compare /mnt/share/export/20260101-120000 --out data/compare
+```
+
+This writes, per vehicle, `<name>.png` (every variant, labelled axles drawn on) and
+`<name>.axles.png` (close-ups of each axle in every variant).
+
 ## Inference
 
 All in one: render, predict, write the prelabels.

@@ -69,6 +69,10 @@ def test_dataset_and_back(data):
     jsonschema.validate(doc, PRELABEL_SCHEMA)
     assert doc["ground_truth"]["axle_space"] == "0;411;133"
     assert doc["tool_meta"]["source"] == "selected_frames.pcd"
+    assert (doc["tool_meta"]["points"], doc["tool_meta"]["color"]) == (
+        "selected_frames",
+        "reflectivity",
+    )
     want = data["label"]["axles"]  # front to back, as the prelabel
     assert [a["type"] for a in doc["axles"]] == [a["type"] for a in want]
     for got, exp in zip(doc["axles"], want, strict=True):

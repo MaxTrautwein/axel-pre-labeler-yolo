@@ -1,4 +1,4 @@
-"""Command line: `axel-yolo dataset | render | to-prelabel | predict`."""
+"""Command line: `axel-yolo dataset | render | to-prelabel | predict | compare`."""
 
 import argparse
 import json
@@ -6,7 +6,9 @@ import sys
 from pathlib import Path
 
 from axel_yolo import __version__
-from axel_yolo.render import RenderParams
+from axel_yolo.render import COLORS, DEPTH_BEYOND_MODES, POINTS, RenderParams
+
+_DEFAULT = RenderParams()
 
 
 def _progress(quiet: bool):
@@ -22,11 +24,47 @@ def _progress(quiet: bool):
     return show
 
 
-def _render_args(p: argparse.ArgumentParser) -> None:
+def _render_args(p: argparse.ArgumentParser, variant: bool = True) -> None:
     g = p.add_argument_group("rendering")
     g.add_argument("--px-per-m", type=float, default=100.0, help="image scale (default 100)")
     g.add_argument(
         "--point-size", type=float, default=1.0, help="point size multiplier (default 1)"
+    )
+    if variant:
+        g.add_argument(
+            "--points",
+            choices=POINTS,
+            default=_DEFAULT.points,
+            help="point source (default selected_frames); use the same as for training",
+        )
+        g.add_argument(
+            "--color",
+            choices=COLORS,
+            default=_DEFAULT.color,
+            help="colour mode (default reflectivity); use the same as for training",
+        )
+    g.add_argument(
+        "--depth-window",
+        type=float,
+        nargs=2,
+        metavar=("NEAR", "FAR"),
+        default=_DEFAULT.depth_window,
+        help="depth colours: metres behind the near side, near end first "
+        f"(default {_DEFAULT.depth_window[0]} {_DEFAULT.depth_window[1]})",
+    )
+    g.add_argument(
+        "--depth-ref-half-width",
+        type=float,
+        default=_DEFAULT.depth_ref_half_width,
+        metavar="M",
+        help="near-side reference taken over ±M metres along the vehicle; 0: one for the whole "
+        f"vehicle (default {_DEFAULT.depth_ref_half_width})",
+    )
+    g.add_argument(
+        "--depth-beyond",
+        choices=DEPTH_BEYOND_MODES,
+        default=_DEFAULT.depth_beyond,
+        help="points deeper than the window: one grey (dim, default) or not drawn (hide)",
     )
     g.add_argument(
         "--allow-other-transform",
@@ -37,7 +75,24 @@ def _render_args(p: argparse.ArgumentParser) -> None:
 
 
 def _params(a: argparse.Namespace) -> RenderParams:
-    return RenderParams(px_per_m=a.px_per_m, point_size=a.point_size)
+    return RenderParams(
+        px_per_m=a.px_per_m,
+        point_size=a.point_size,
+        points=getattr(a, "points", _DEFAULT.points),
+        color=getattr(a, "color", _DEFAULT.color),
+        depth_window=tuple(a.depth_window),
+        depth_beyond=a.depth_beyond,
+        depth_ref_half_width=a.depth_ref_half_width,
+    )
+
+
+def _variants(parser: argparse.ArgumentParser, specs: list[str] | None):
+    from axel_yolo.dataset import parse_variants
+
+    try:
+        return parse_variants(specs) if specs else None
+    except ValueError as e:
+        parser.error(str(e))
 
 
 def _summary(report: dict) -> None:
@@ -73,6 +128,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--val-fraction", type=float, default=0.2)
     p.add_argument("--seed", default="", help="changes the train/val split")
     p.add_argument("-j", "--jobs", type=int, help="worker processes (default: all cores)")
+    p.add_argument(
+        "--variants",
+        nargs="+",
+        metavar="VARIANT",
+        help="one dataset per variant in OUT/<points>-<color>: 'all' or <points>:<color> "
+        "(e.g. aggregate:depth); overrides --points/--color",
+    )
     _render_args(p)
 
     p = sub.add_parser("render", help="PCD_DIR -> side-view images + metadata (no labels needed)")
@@ -107,6 +169,26 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--save-renders", type=Path, help="also save the rendered images here")
     _render_args(p)
 
+    p = sub.add_parser("compare", help="export -> sheets comparing the image variants per vehicle")
+    p.add_argument("export_dir", type=Path, help="EXPORT_DIR/<timestamp> with manifest.json")
+    p.add_argument("--out", type=Path, required=True, help="sheet folder")
+    p.add_argument("--pcd-dir", type=Path, help="PCD_DIR (default: roots.pcd of the manifest)")
+    p.add_argument(
+        "--status",
+        nargs="+",
+        default=["ok"],
+        choices=["ok", "not_ok", "bad_data", "unreviewed"],
+        help="review statuses to use (default: ok)",
+    )
+    p.add_argument(
+        "--variants",
+        nargs="+",
+        default=["all"],
+        metavar="VARIANT",
+        help="'all' (default) or <points>:<color> ...",
+    )
+    _render_args(p, variant=False)
+
     a = parser.parse_args(argv)
     progress = _progress(a.quiet)
 
@@ -123,6 +205,20 @@ def main(argv: list[str] | None = None) -> None:
             params=_params(a),
             allow_other_transform=a.allow_other_transform,
             jobs=a.jobs,
+            progress=progress,
+            variants=_variants(parser, a.variants),
+        )
+    elif a.cmd == "compare":
+        from axel_yolo.compare import compare
+
+        report = compare(
+            a.export_dir,
+            a.out,
+            pcd_dir=a.pcd_dir,
+            statuses=a.status,
+            variants=_variants(parser, a.variants),
+            params=_params(a),
+            allow_other_transform=a.allow_other_transform,
             progress=progress,
         )
     elif a.cmd == "render":

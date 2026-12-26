@@ -9,6 +9,7 @@ from PIL import Image
 from axel_yolo import __version__
 from axel_yolo.axel_io import (
     VehicleRef,
+    aggregate_pcd,
     read_json,
     selected_frames_aligned,
     selected_frames_pcd,
@@ -28,7 +29,7 @@ class ImageMeta:
     vehicle_id: str
     source: str  # PCD path relative to the PCD directory
     source_sha256: str
-    selected_frames_aligned: bool
+    selected_frames_aligned: bool | None  # None: the source is the aggregate
     px_per_m: float
     y_min: float
     z_top: float
@@ -38,6 +39,10 @@ class ImageMeta:
     refl_hi: float
     point_count: int
     params: dict
+    # the image variant (older metadata has none: the defaults are what it was rendered with)
+    points: str = "selected_frames"
+    color: str = "reflectivity"
+    depth_ref: float | None = None
     tool_version: str = __version__
     format: str = META_FORMAT
 
@@ -78,34 +83,65 @@ class SkipError(Exception):
         self.reason = reason
 
 
-def render_vehicle(
-    pcd_dir: Path, v: VehicleRef, params: RenderParams, allow_other_transform: bool = False
-) -> tuple[Rendered, ImageMeta]:
-    """Render `<day>/<uuid>/selected_frames.pcd` of a vehicle. Raises SkipError."""
-    path = selected_frames_pcd(pcd_dir, v)
+@dataclass(frozen=True)
+class Source:
+    """The loaded points of a vehicle's point source (`RenderParams.points`)."""
+
+    points: np.ndarray  # (n, 4) label frame
+    path: Path
+    sha256: str
+    # selected_frames.pcd shares the aggregate's coordinates; None for the aggregate itself
+    aligned: bool | None
+
+
+def source_path(pcd_dir: Path, v: VehicleRef, points: str) -> Path:
+    if points == "aggregate":
+        return aggregate_pcd(pcd_dir, v)
+    if points == "selected_frames":
+        return selected_frames_pcd(pcd_dir, v)
+    raise ValueError(f"unknown point source {points!r}")
+
+
+def load_source(
+    pcd_dir: Path, v: VehicleRef, points: str, allow_other_transform: bool = False
+) -> Source:
+    """Load `<day>/<uuid>/selected_frames.pcd` or the aggregate `<day>/<uuid>.pcd`. Raises
+    SkipError."""
+    path = source_path(pcd_dir, v, points)
     if not path.is_file():
-        raise SkipError("no_selected_frames", f"{path} does not exist")
-    aligned = selected_frames_aligned(pcd_dir, v)
-    if not aligned and not allow_other_transform:
-        raise SkipError(
-            "other_transform",
-            "selected_frames.pcd has another transform than the aggregate "
-            "(transform.json matrices differ or are missing)",
-        )
+        reason = "no_aggregate" if points == "aggregate" else "no_selected_frames"
+        raise SkipError(reason, f"{path} does not exist")
+    aligned = None
+    if points == "selected_frames":
+        aligned = selected_frames_aligned(pcd_dir, v)
+        if not aligned and not allow_other_transform:
+            raise SkipError(
+                "other_transform",
+                "selected_frames.pcd has another transform than the aggregate "
+                "(transform.json matrices differ or are missing)",
+            )
     try:
-        points = load_points(path)
+        pts = load_points(path)
     except Exception as e:  # pypcd4 raises various errors for broken files
         raise SkipError("unreadable_pcd", f"{path}: {e}") from e
+    return Source(points=pts, path=path, sha256=sha256(path), aligned=aligned)
+
+
+def render_source(
+    pcd_dir: Path, v: VehicleRef, src: Source, params: RenderParams
+) -> tuple[Rendered, ImageMeta]:
+    """Render loaded points with `params` (its `points` must name the source). Raises
+    SkipError."""
     try:
-        r = render(points, params)
+        r = render(src.points, params)
     except RenderError as e:
         raise SkipError(e.reason, str(e)) from e
     meta = ImageMeta(
         day=v.day,
         vehicle_id=v.vehicle_id,
-        source=path.relative_to(pcd_dir).as_posix(),
-        source_sha256=sha256(path),
-        selected_frames_aligned=aligned,
+        source=src.path.relative_to(pcd_dir).as_posix(),
+        source_sha256=src.sha256,
+        selected_frames_aligned=src.aligned,
         px_per_m=r.frame.px_per_m,
         y_min=r.frame.y_min,
         z_top=r.frame.z_top,
@@ -115,8 +151,19 @@ def render_vehicle(
         refl_hi=r.refl_hi,
         point_count=r.point_count,
         params=params.to_dict(),
+        points=params.points,
+        color=params.color,
+        depth_ref=r.depth_ref,
     )
     return r, meta
+
+
+def render_vehicle(
+    pcd_dir: Path, v: VehicleRef, params: RenderParams, allow_other_transform: bool = False
+) -> tuple[Rendered, ImageMeta]:
+    """Render the vehicle's point source (`params.points`). Raises SkipError."""
+    src = load_source(pcd_dir, v, params.points, allow_other_transform)
+    return render_source(pcd_dir, v, src, params)
 
 
 def save_png(image: np.ndarray, path: Path) -> None:
