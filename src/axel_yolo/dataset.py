@@ -137,7 +137,7 @@ def data_yaml(out: Path) -> str:
 def build_dataset(
     export_dir: Path,
     out: Path,
-    pcd_dir: Path | None = None,
+    pcd_dir: Path,
     statuses: list[str] | None = None,
     val_fraction: float = 0.2,
     seed: str = "",
@@ -152,7 +152,6 @@ def build_dataset(
     params = params or RenderParams()
     statuses = statuses or ["ok"]
     manifest = read_manifest(export_dir)
-    pcd_dir = pcd_dir or Path(manifest["roots"]["pcd"])
     items = aggregate_items(export_dir, manifest, statuses)
     if variants:
         outs = tuple((out / p.variant, p) for p in variant_params(params, variants))

@@ -128,7 +128,7 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("dataset", help="export folder -> YOLO segmentation dataset")
     p.add_argument("export_dir", type=Path, help="EXPORT_DIR/<timestamp> with manifest.json")
     p.add_argument("--out", type=Path, required=True, help="dataset folder")
-    p.add_argument("--pcd-dir", type=Path, help="PCD_DIR (default: roots.pcd of the manifest)")
+    p.add_argument("--pcd-dir", type=Path, required=True, help="PCD_DIR")
     p.add_argument(
         "--status",
         nargs="+",
@@ -185,7 +185,7 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("compare", help="export -> sheets comparing the image variants per vehicle")
     p.add_argument("export_dir", type=Path, help="EXPORT_DIR/<timestamp> with manifest.json")
     p.add_argument("--out", type=Path, required=True, help="sheet folder")
-    p.add_argument("--pcd-dir", type=Path, help="PCD_DIR (default: roots.pcd of the manifest)")
+    p.add_argument("--pcd-dir", type=Path, required=True, help="PCD_DIR")
     p.add_argument(
         "--status",
         nargs="+",

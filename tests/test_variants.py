@@ -145,7 +145,14 @@ def test_parse_variants():
     with pytest.raises(ValueError):
         parse_variants(["aggregate"])
     with pytest.raises(SystemExit):
-        main(["dataset", "x", "--out", "y", "--variants", "frames:depth"])
+        main(["dataset", "x", "--pcd-dir", "z", "--out", "y", "--variants", "frames:depth"])
+
+
+@pytest.mark.parametrize("cmd", ["dataset", "compare"])
+def test_pcd_dir_required(cmd, capsys):
+    with pytest.raises(SystemExit):
+        main([cmd, "x", "--out", "y"])
+    assert "--pcd-dir" in capsys.readouterr().err
 
 
 def test_render_aggregate(data):

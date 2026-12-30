@@ -57,7 +57,7 @@ uv run axel-yolo dataset /mnt/share/export/20260101-120000 --pcd-dir /mnt/share/
 - Writes `images/{train,val}/<day>_<uuid>.png`, `labels/{train,val}/<day>_<uuid>.txt`,
   `meta/<day>_<uuid>.json` (pixel ↔ metre mapping), `data.yaml` and `report.json`.
 - The train/val split is deterministic per vehicle (`--val-fraction 0.2`, `--seed`).
-- `--pcd-dir` defaults to `roots.pcd` of the manifest (the host path).
+- `--pcd-dir` is required.
 
 Train with Ultralytics:
 
@@ -102,7 +102,7 @@ uv run yolo segment train data=data/variants/aggregate-depth/data.yaml model=yol
 To compare the variants by eye:
 
 ```bash
-uv run axel-yolo compare /mnt/share/export/20260101-120000 --out data/compare
+uv run axel-yolo compare /mnt/share/export/20260101-120000 --pcd-dir /mnt/share/pcd --out data/compare
 ```
 
 This writes, per vehicle, `<name>.png` (every variant, labelled axles drawn on) and

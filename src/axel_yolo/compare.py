@@ -160,7 +160,7 @@ def axle_sheet(name: str, axles: list[dict], renders: list) -> Image.Image | Non
 def compare(
     export_dir: Path,
     out: Path,
-    pcd_dir: Path | None = None,
+    pcd_dir: Path,
     statuses: list[str] | None = None,
     variants: list[tuple[str, str]] | None = None,
     params: RenderParams | None = None,
@@ -172,7 +172,6 @@ def compare(
     params = params or RenderParams()
     variants = variants or parse_variants(["all"])
     manifest = read_manifest(export_dir)
-    pcd_dir = pcd_dir or Path(manifest["roots"]["pcd"])
     items = aggregate_items(export_dir, manifest, statuses or ["ok"])
     out.mkdir(parents=True, exist_ok=True)
     written, skipped = [], []
