@@ -50,10 +50,13 @@ def test_depth_index_window():
     idx = depth_index(pts, p, 0.0)
     last = DEPTH_LUT_SIZE - 1
     # the near end, in front of the window (clamped), the face, the far end, beyond
-    assert list(idx) == [last, last, round(0.20 / 0.22 * last), 0, -1]
+    assert list(idx) == [last, last, 1 + round(0.20 / 0.22 * (last - 1)), 1, 0]
     lut = depth_lut()
-    # near = the warm end of turbo, without its near-black ends
-    assert lut[-1, 0] > 150 and lut[-1, 2] < 30 and lut[0, 2] > 150 and lut.min(axis=1).max() > 0
+    assert lut.shape == (DEPTH_LUT_SIZE, 3) and tuple(lut[0]) == DEPTH_BEYOND
+    # near = the warm end of turbo, far = the cold end, without turbo's near-black ends
+    assert (
+        lut[-1, 0] > 150 and lut[-1, 2] < 30 and lut[1, 2] > 150 and lut[1:].max(axis=1).min() > 150
+    )
 
 
 def _side(rng, y0, y1, face, n=2000):

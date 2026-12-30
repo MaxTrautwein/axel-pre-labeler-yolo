@@ -96,7 +96,7 @@ def crop_axle(image: np.ndarray, frame: PixelFrame, a: dict) -> np.ndarray:
 def depth_legend(p: RenderParams, width: int) -> Image.Image:
     """Colour bar of the depth window, near side on the left, with ticks every 5 or 10 cm."""
     near, far = p.depth_window
-    lut = depth_lut()[::-1]  # index 0 = near
+    lut = depth_lut()[:0:-1]  # the window only, near end first
     left, bar_w, bar_h = 6, min(width - 200, 900), 16
     img = Image.new("RGB", (width, 44), BAR)
     draw = ImageDraw.Draw(img)

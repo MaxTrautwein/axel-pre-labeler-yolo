@@ -38,7 +38,7 @@ TURBO = (
     (215, 53, 9),
     (122, 4, 3),
 )
-DEPTH_LUT_SIZE = 256
+DEPTH_LUT_SIZE = 256  # entry 0: deeper than the window; 1..255: far end .. near end
 # the part of turbo used for depth: its near-black ends vanish on the dark background
 DEPTH_T_RANGE = (0.1, 0.9)
 DEPTH_BEYOND = (70, 76, 86)  # points deeper than the window (mode `dim`)
@@ -158,8 +158,11 @@ def build_lut(
 
 
 def depth_lut() -> np.ndarray:
-    """The depth colours: index 0 = the far end of the window, the last = the near end."""
-    return build_lut(TURBO, DEPTH_LUT_SIZE, DEPTH_T_RANGE)
+    """(DEPTH_LUT_SIZE, 3) depth colours: entry 0 = deeper than the window (DEPTH_BEYOND), then
+    the window from its far end (1) to its near end (the last). One table with the beyond colour
+    in it keeps the index in a byte and puts the beyond points first in ascending draw order."""
+    levels = build_lut(TURBO, DEPTH_LUT_SIZE - 1, DEPTH_T_RANGE)
+    return np.vstack([np.array([DEPTH_BEYOND], np.uint8), levels])
 
 
 def sample_channel(values: np.ndarray, max_samples: int = 5000) -> np.ndarray:
@@ -246,14 +249,15 @@ def local_depth_reference(points: np.ndarray, params: RenderParams) -> tuple[np.
 
 
 def depth_index(points: np.ndarray, params: RenderParams, ref: np.ndarray | float) -> np.ndarray:
-    """Depth LUT index per point (int16): the last index at the near end of the window, 0 at its
-    far end, -1 deeper than the window. Points in front of the window get the near end."""
+    """`depth_lut` index per point (uint8): the last index at the near end of the window, 1 at
+    its far end, 0 deeper than the window. Points in front of the window get the near end."""
     near, far = params.depth_window
     depth = ref - points[:, DEPTH].astype(np.float64)  # metres behind the near-side face
     t = (far - depth) / (far - near)  # 1 at the near end, 0 at the far end
-    index = np.clip(js_round(t * (DEPTH_LUT_SIZE - 1)), 0, DEPTH_LUT_SIZE - 1).astype(np.int16)
-    index[depth > far] = -1
-    return index
+    top = DEPTH_LUT_SIZE - 2
+    index = 1 + np.clip(np.nan_to_num(js_round(t * top), nan=0.0), 0, top)
+    index[depth > far] = 0
+    return index.astype(np.uint8)
 
 
 def colour_points(points: np.ndarray, params: RenderParams) -> PointColours:
@@ -268,9 +272,8 @@ def colour_points(points: np.ndarray, params: RenderParams) -> PointColours:
 
     ref, ref_all = local_depth_reference(points, params)
     index = depth_index(points, params, ref)
-    beyond = index < 0
-    lut = np.vstack([depth_lut(), np.array([DEPTH_BEYOND], np.uint8)])  # lut[-1] = beyond
-    rgb = lut[index]
+    beyond = index == 0
+    rgb = depth_lut()[index]
     t, lo, hi = refl_scale(refl, params)
     if params.color == "refl_depth":
         b0 = params.refl_min_brightness
@@ -278,7 +281,7 @@ def colour_points(points: np.ndarray, params: RenderParams) -> PointColours:
         rgb = np.clip(js_round(rgb * brightness[:, None]), 0, 255).astype(np.uint8)
     visible = ~beyond if params.depth_beyond == "hide" else np.ones(len(points), bool)
     # ascending depth index: deeper points first, so nearer ones cover them (and the points
-    # beyond the window, index -1, go first of all, as the labeler draws its filtered-out points)
+    # beyond the window, index 0, go first of all, as the labeler draws its filtered-out points)
     return PointColours(rgb, index, visible, lo, hi, depth_ref=ref_all)
 
 
