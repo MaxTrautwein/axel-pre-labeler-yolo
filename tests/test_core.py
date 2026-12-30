@@ -7,7 +7,14 @@ import pytest
 from conftest import DAY, FIXTURES, VID, write_pcd
 
 from axel_yolo.axel_io import VehicleRef, ground_truth, iter_vehicles, selected_frames_aligned
-from axel_yolo.geometry import PixelFrame, circle_polygon, clip_polygon, fit_circle
+from axel_yolo.geometry import (
+    Circle,
+    PixelFrame,
+    circle_overlap,
+    circle_polygon,
+    clip_polygon,
+    fit_circle,
+)
 from axel_yolo.pcd import load_points
 from axel_yolo.prelabel import Detection, build_prelabel, detections_to_axles, parse_yolo_txt
 from axel_yolo.render import (
@@ -132,6 +139,40 @@ def test_detections_to_axles_sorted_and_filtered():
     assert [a["type"] for a in axles] == ["lift_axle", "axle"]
     assert axles[0]["y"] == pytest.approx(7.0, abs=0.01)
     assert axles[0]["score"] == 0.8 and axles[0]["x_min"] is None
+
+
+def test_circle_overlap():
+    a = Circle(0.0, 0.5, 0.5)
+    assert circle_overlap(a, a) == 1.0
+    assert circle_overlap(a, Circle(1.0, 0.5, 0.5)) == 0.0  # touching
+    assert circle_overlap(a, Circle(0.05, 0.5, 0.3)) == 1.0  # nested
+    # equal circles one radius apart: (2*pi/3 - sqrt(3)/2) / pi
+    assert circle_overlap(Circle(0, 0, 1), Circle(1, 0, 1)) == pytest.approx(0.391, abs=1e-3)
+    b = Circle(0.3, 0.6, 0.4)
+    assert circle_overlap(a, b) == pytest.approx(circle_overlap(b, a))
+
+
+def test_detections_to_axles_drops_stacked_duplicates():
+    f = PixelFrame(100, 0.0, 4.0, 1200, 450)
+    wheel = circle_polygon(f, 3.0, 0.5, 0.5)
+
+    axles = detections_to_axles([Detection(0, 0.7, wheel), Detection(1, 0.9, wheel)], f, 0.25)
+    assert [(a["type"], a["score"]) for a in axles] == [("lift_axle", 0.9)]
+    axles = detections_to_axles([Detection(0, 0.9, wheel), Detection(1, 0.7, wheel)], f, 0.25)
+    assert [(a["type"], a["score"]) for a in axles] == [("axle", 0.9)]
+
+    rim = Detection(1, 0.95, circle_polygon(f, 3.02, 0.52, 0.3))
+    assert len(detections_to_axles([Detection(0, 0.9, wheel), rim], f)) == 1
+
+    tandem = [
+        Detection(0, 0.9, wheel),
+        Detection(1, 0.8, circle_polygon(f, 4.0, 0.5, 0.5)),
+        Detection(0, 0.85, circle_polygon(f, 5.0, 0.5, 0.5)),
+    ]
+    assert [a["y"] for a in detections_to_axles(tandem, f)] == pytest.approx([5, 4, 3], abs=0.01)
+
+    both = [Detection(0, 0.7, wheel), Detection(1, 0.9, wheel)]
+    assert len(detections_to_axles(both, f, 0.25, max_overlap=1.0)) == 2
 
 
 def test_io_helpers(data):

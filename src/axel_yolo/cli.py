@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from axel_yolo import __version__
+from axel_yolo.prelabel import MAX_OVERLAP
 from axel_yolo.render import COLORS, DEPTH_BEYOND_MODES, POINTS, RenderParams
 
 _DEFAULT = RenderParams()
@@ -71,6 +72,16 @@ def _render_args(p: argparse.ArgumentParser, variant: bool = True) -> None:
         action="store_true",
         help="also use selected_frames.pcd whose transform.json matrix differs from the "
         "aggregate's",
+    )
+
+
+def _overlap_arg(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--max-overlap",
+        type=float,
+        default=MAX_OVERLAP,
+        help="drop a detection whose circle overlaps a more confident one, of any class, by more "
+        f"than this share of the smaller circle (default {MAX_OVERLAP}; 1 = keep all)",
     )
 
 
@@ -153,6 +164,7 @@ def main(argv: list[str] | None = None) -> None:
         "--prelabel-dir", type=Path, required=True, help="writes <day>/<uuid>.prelabel.json"
     )
     p.add_argument("--conf", type=float, default=0.25, help="minimum confidence (default 0.25)")
+    _overlap_arg(p)
     p.add_argument("--skip-done", action="store_true", help="keep existing prelabel files")
 
     p = sub.add_parser("predict", help="PCD_DIR -> prelabels with a trained YOLO model")
@@ -163,6 +175,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--day", nargs="+", help="only these day folders (YYYY-MM-DD)")
     p.add_argument("--conf", type=float, default=0.25, help="minimum confidence (default 0.25)")
+    _overlap_arg(p)
     p.add_argument("--imgsz", type=int, default=1280, help="inference size (default 1280)")
     p.add_argument("--device", help="e.g. cpu, 0")
     p.add_argument("--skip-done", action="store_true", help="keep existing prelabel files")
@@ -243,6 +256,7 @@ def main(argv: list[str] | None = None) -> None:
             a.pcd_dir,
             a.prelabel_dir,
             min_conf=a.conf,
+            max_overlap=a.max_overlap,
             skip_done=a.skip_done,
             progress=progress,
         )
@@ -255,6 +269,7 @@ def main(argv: list[str] | None = None) -> None:
             a.prelabel_dir,
             days=a.day,
             min_conf=a.conf,
+            max_overlap=a.max_overlap,
             imgsz=a.imgsz,
             device=a.device,
             params=_params(a),

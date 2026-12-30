@@ -133,6 +133,9 @@ uv run axel-yolo to-prelabel renders/ runs/segment/predict/labels \
 ```
 
 - Use the same `--px-per-m` as for training (the default matches).
+- Ultralytics suppresses overlapping masks only within a class, so one wheel can come back as both
+  `axle` and `lift_axle`. Of two circles that overlap by more than half of the smaller one, only the
+  more confident is kept, whatever the classes. `--max-overlap` sets the share (`1` keeps all).
 - A vehicle with no detections still gets a prelabel with no axles. It carries the ground truth,
   so the labeler shows the GT guide.
 - `--skip-done` keeps existing files. The output overwrites `<uuid>.prelabel.json`, so do not point

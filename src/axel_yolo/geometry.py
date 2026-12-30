@@ -81,6 +81,25 @@ class Circle:
     radius: float
 
 
+def circle_overlap(a: Circle, b: Circle) -> float:
+    """Area shared by two circles, as a share of the smaller one: 0 when they are apart, 1 when
+    the smaller lies fully inside the larger."""
+    r1, r2 = a.radius, b.radius
+    if r1 <= 0 or r2 <= 0:
+        return 0.0
+    d = float(np.hypot(a.y - b.y, a.z - b.z))
+    if d >= r1 + r2:
+        return 0.0
+    if d <= abs(r1 - r2):
+        return 1.0
+    # lens area: the two circular segments cut off by the common chord
+    t1 = np.arccos(np.clip((d * d + r1 * r1 - r2 * r2) / (2 * d * r1), -1.0, 1.0))
+    t2 = np.arccos(np.clip((d * d + r2 * r2 - r1 * r1) / (2 * d * r2), -1.0, 1.0))
+    k = (-d + r1 + r2) * (d + r1 - r2) * (d - r1 + r2) * (d + r1 + r2)
+    lens = r1 * r1 * t1 + r2 * r2 * t2 - 0.5 * np.sqrt(max(k, 0.0))
+    return float(min(1.0, lens / (np.pi * min(r1, r2) ** 2)))
+
+
 def fit_circle(points: np.ndarray) -> Circle | None:
     """Circle through a mask outline given in metres ((n, 2) array of [y, z]).
 

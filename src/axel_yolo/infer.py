@@ -16,6 +16,7 @@ from axel_yolo import __version__
 from axel_yolo.axel_io import VehicleRef, iter_vehicles, write_json_atomic
 from axel_yolo.meta import ImageMeta, SkipError, render_vehicle, save_png
 from axel_yolo.prelabel import (
+    MAX_OVERLAP,
     Detection,
     build_prelabel,
     detections_to_axles,
@@ -132,6 +133,7 @@ def predictions_to_prelabels(
     pcd_dir: Path,
     prelabel_dir: Path,
     min_conf: float = 0.25,
+    max_overlap: float = MAX_OVERLAP,
     skip_done: bool = False,
     progress=None,
 ) -> dict:
@@ -146,10 +148,11 @@ def predictions_to_prelabels(
             continue
         txt = predictions / f"{path.stem}.txt"
         dets = parse_yolo_txt(txt, meta.width, meta.height) if txt.exists() else []
-        axles = detections_to_axles(dets, meta.frame, min_conf)
-        doc = build_prelabel(
-            pcd_dir, v, axles, _tool_meta(meta, len(dets), conf=min_conf, predictions=txt.name)
+        axles = detections_to_axles(dets, meta.frame, min_conf, max_overlap)
+        tool_meta = _tool_meta(
+            meta, len(dets), conf=min_conf, max_overlap=max_overlap, predictions=txt.name
         )
+        doc = build_prelabel(pcd_dir, v, axles, tool_meta)
         out = write_prelabel(prelabel_dir, v, doc)
         written.append({"day": v.day, "vehicle_id": v.vehicle_id, "axles": len(axles)})
         if progress:
@@ -180,6 +183,7 @@ def predict(
     prelabel_dir: Path,
     days: list[str] | None = None,
     min_conf: float = 0.25,
+    max_overlap: float = MAX_OVERLAP,
     imgsz: int = 1280,
     device: str | None = None,
     params: RenderParams | None = None,
@@ -225,13 +229,16 @@ def predict(
                 res.masks.xy, res.boxes.cls.tolist(), res.boxes.conf.tolist(), strict=True
             ):
                 dets.append(Detection(int(cls), float(conf), poly))
-        axles = detections_to_axles(dets, meta.frame, min_conf)
-        doc = build_prelabel(
-            pcd_dir,
-            v,
-            axles,
-            _tool_meta(meta, len(dets), conf=min_conf, weights=weights.name, imgsz=imgsz),
+        axles = detections_to_axles(dets, meta.frame, min_conf, max_overlap)
+        tool_meta = _tool_meta(
+            meta,
+            len(dets),
+            conf=min_conf,
+            max_overlap=max_overlap,
+            weights=weights.name,
+            imgsz=imgsz,
         )
+        doc = build_prelabel(pcd_dir, v, axles, tool_meta)
         write_prelabel(prelabel_dir, v, doc)
         written.append({**base, "axles": len(axles)})
         if progress:

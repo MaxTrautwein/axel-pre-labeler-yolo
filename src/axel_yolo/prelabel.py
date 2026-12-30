@@ -18,7 +18,7 @@ from axel_yolo.axel_io import (
     sha256,
     write_json_atomic,
 )
-from axel_yolo.geometry import PixelFrame, fit_circle
+from axel_yolo.geometry import Circle, PixelFrame, circle_overlap, fit_circle
 
 TOOL_NAME = "axel-yolo"
 
@@ -48,11 +48,24 @@ def parse_yolo_txt(path: Path, width: int, height: int) -> list[Detection]:
     return out
 
 
+MAX_OVERLAP = 0.5
+"""Default for `detections_to_axles`: overlap (`circle_overlap`) above which a circle is dropped."""
+
+
 def detections_to_axles(
-    detections: list[Detection], frame: PixelFrame, min_conf: float = 0.0
+    detections: list[Detection],
+    frame: PixelFrame,
+    min_conf: float = 0.0,
+    max_overlap: float = MAX_OVERLAP,
 ) -> list[dict]:
-    """Prelabel axles, front to back. Each mask outline becomes a circle in metres."""
-    axles = []
+    """Prelabel axles, front to back. Each mask outline becomes a circle in metres.
+
+    Ultralytics suppresses overlapping masks only within a class, so one wheel can come back as
+    both `axle` and `lift_axle`. A circle that shares more than `max_overlap` of the smaller one's
+    area with a more confident circle (`circle_overlap`) is dropped, whatever the classes.
+    `max_overlap >= 1` keeps them all.
+    """
+    found: list[tuple[float, Circle, dict]] = []
     for d in detections:
         if d.conf < min_conf or not 0 <= d.cls < len(CLASS_NAMES) or len(d.polygon) == 0:
             continue
@@ -63,17 +76,22 @@ def detections_to_axles(
         y0, z0, r = round(c.y, 4), round(c.z, 4), round(c.radius, 4)
         if z0 <= 0 or r <= 0:
             continue
-        axles.append(
-            {
-                "type": CLASS_NAMES[d.cls],
-                "y": y0,
-                "z": z0,
-                "radius": r,
-                "x_min": None,  # the labeler fits the depth on the points
-                "x_max": None,
-                "score": round(float(d.conf), 4),
-            }
-        )
+        axle = {
+            "type": CLASS_NAMES[d.cls],
+            "y": y0,
+            "z": z0,
+            "radius": r,
+            "x_min": None,  # the labeler fits the depth on the points
+            "x_max": None,
+            "score": round(float(d.conf), 4),
+        }
+        found.append((float(d.conf), c, axle))
+    found.sort(key=lambda f: f[0], reverse=True)  # stable: equal scores keep their order
+    kept: list[tuple[float, Circle, dict]] = []
+    for f in found:
+        if max_overlap >= 1 or all(circle_overlap(f[1], k[1]) <= max_overlap for k in kept):
+            kept.append(f)
+    axles = [k[2] for k in kept]
     axles.sort(key=lambda a: a["y"], reverse=True)
     return axles
 
