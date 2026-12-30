@@ -1,7 +1,9 @@
-"""Command line: `axel-yolo dataset | render | to-prelabel | predict | compare`."""
+"""Command line: `axel-yolo dataset | render | to-prelabel | predict | compare | train |
+compare-runs`."""
 
 import argparse
 import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -116,6 +118,63 @@ def _summary(report: dict) -> None:
     print(json.dumps({"counts": counts, "skipped_by_reason": reasons}, indent=2))
 
 
+def _train(parser: argparse.ArgumentParser, a: argparse.Namespace, inputs: list[str]) -> None:
+    from axel_yolo import train as t
+
+    paths = [Path(x) for x in inputs if not t.KEY_VALUE.match(x)]
+    if not paths:
+        parser.error("train: no datasets given")
+    try:
+        args = t.parse_train_args([x for x in inputs if t.KEY_VALUE.match(x)])
+        datasets = t.find_datasets(paths)
+        group = t.free_dir((a.out or t.RUNS_DIR / t.default_group(datasets)).resolve())
+        runs = t.plan_runs(datasets, a.model or [t.DEFAULT_MODEL], a.single_cls, group)
+    except ValueError as e:
+        parser.error(f"train: {e}")
+    if a.dry_run:
+        print(f"group: {group}")
+        for r in runs:
+            print(shlex.join(t.yolo_command(r, args)))
+        return
+    manifest = t.train_runs(runs, group, args, t.yolo_executable(), quiet=a.quiet)
+    found, skipped = t.group_runs(manifest)
+    rows = t.summarize(found)
+    t.write_summary(rows, skipped, group)
+    print(t.format_table(rows, skipped))
+    print(f"\n{group}")
+    if manifest["interrupted"]:
+        raise SystemExit(130)
+    if any(e["status"] != "done" for e in manifest["runs"]):
+        raise SystemExit(1)
+
+
+def _compare_runs(parser: argparse.ArgumentParser, a: argparse.Namespace) -> None:
+    from axel_yolo import train as t
+
+    try:
+        found, skipped = t.find_runs(a.paths)
+    except ValueError as e:
+        parser.error(f"compare-runs: {e}")
+    rows = t.summarize(found)
+    if a.out:
+        t.write_summary(rows, skipped, a.out)
+    print(t.format_table(rows, skipped))
+
+
+SINGLE_CLS_MODES = ("off", "on", "both")
+
+
+def _single_cls_alone(argv: list[str]) -> list[str]:
+    """`--single-cls` without a mode means on, also when a dataset or key=value follows it
+    (argparse would take that for the mode)."""
+    return [
+        "--single-cls=on"
+        if t == "--single-cls" and (i + 1 == len(argv) or argv[i + 1] not in SINGLE_CLS_MODES)
+        else t
+        for i, t in enumerate(argv)
+    ]
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="axel-yolo",
@@ -202,7 +261,61 @@ def main(argv: list[str] | None = None) -> None:
     )
     _render_args(p, variant=False)
 
-    a = parser.parse_args(argv)
+    p = sub.add_parser(
+        "train",
+        help="train several datasets one after another, with semantic run names",
+        description="Trains every dataset with every model (and class mode), each in its own "
+        "`yolo segment train` process, into a new group folder: "
+        "<out>/<dataset>_<model>_<2cls|1cls>. A taken folder gets -2, -3, ...; nothing is "
+        "overwritten. Then compares the runs.",
+    )
+    p.add_argument(
+        "inputs",
+        nargs="+",
+        metavar="DATASET | KEY=VALUE",
+        help="data.yaml, a dataset folder or a --variants root; key=value goes to Ultralytics "
+        "(e.g. epochs=100 batch=8 device=0; defaults imgsz=1280 rect=True)",
+    )
+    p.add_argument(
+        "--model",
+        action="append",
+        help="model to start from; repeat to compare models (default yolo26n-seg.pt)",
+    )
+    p.add_argument(
+        "--single-cls",
+        nargs="?",
+        const="on",
+        default="off",
+        choices=SINGLE_CLS_MODES,
+        help="single_cls=True: off (default), on (alone: --single-cls), or both (each dataset "
+        "twice)",
+    )
+    p.add_argument(
+        "--out",
+        type=Path,
+        help="group folder (default runs/segment/<the datasets' common folder>); a taken one "
+        "gets -2, -3, ...",
+    )
+    p.add_argument("--dry-run", action="store_true", help="print the commands, train nothing")
+
+    p = sub.add_parser(
+        "compare-runs",
+        help="table of Ultralytics training runs (best epoch by mask mAP50-95)",
+    )
+    p.add_argument(
+        "paths", nargs="+", type=Path, help="run folders, or folders to search for runs below"
+    )
+    p.add_argument("--out", type=Path, help="also write summary.csv and summary.json here")
+
+    a, extra = parser.parse_known_args(_single_cls_alone(sys.argv[1:] if argv is None else argv))
+    if extra and (a.cmd != "train" or any(t.startswith("-") for t in extra)):
+        parser.error(f"unrecognized arguments: {' '.join(extra)}")
+    if a.cmd == "train":
+        _train(parser, a, a.inputs + extra)
+        return
+    if a.cmd == "compare-runs":
+        _compare_runs(parser, a)
+        return
     progress = _progress(a.quiet)
 
     if a.cmd == "dataset":

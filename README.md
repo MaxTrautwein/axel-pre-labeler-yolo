@@ -118,6 +118,51 @@ uv run axel-yolo compare /mnt/share/export/20260101-120000 --pcd-dir /mnt/share/
 This writes, per vehicle, `<name>.png` (every variant, labelled axles drawn on) and
 `<name>.axles.png` (close-ups of each axle in every variant).
 
+## Comparing datasets
+
+`axel-yolo train` trains several datasets one after another and then compares the runs:
+
+```bash
+uv run axel-yolo train data/variants epochs=100 device=0 --single-cls both
+```
+
+- A dataset is a `data.yaml`, a dataset folder or a `--variants` root (each of its subfolders).
+- `key=value` goes to `yolo segment train` as it is. The defaults are `imgsz=1280 rect=True`. The
+  helper sets `data`, `model`, `project`, `name`, `exist_ok` and `single_cls` itself.
+- `--single-cls` trains with `single_cls=True`. `--single-cls both` trains every dataset twice, with
+  2 classes and with 1.
+- `--model` picks the model to start from (default `yolo26n-seg.pt`). Repeat it to compare models.
+- `--dry-run` prints the commands and trains nothing.
+
+The runs go into a new group folder, `runs/segment/<name>`. The name is that of the datasets'
+common folder, e.g. `variants`, or set it with `--out`. Each run is named
+`<dataset>_<model>_<2cls|1cls>`:
+
+```
+runs/segment/variants/
+  aggregate-depth_yolo26n_2cls/    # an Ultralytics run: weights/best.pt, args.yaml, results.csv, …
+  aggregate-depth_yolo26n_1cls/
+  …
+  train.json                       # the commands and the status of each run
+  summary.csv, summary.json        # the comparison
+```
+
+Nothing is overwritten. A group or run folder that exists already gets `-2`, `-3`, …, as
+Ultralytics does it, so the same call twice gives `variants` and `variants-2`. Each run is its own
+`yolo` process. A run that fails does not stop the others, and the exit code is then 1.
+
+To compare runs that are already trained, made with the helper or not:
+
+```bash
+uv run axel-yolo compare-runs runs/segment/variants        # a group
+uv run axel-yolo compare-runs runs/segment --out cmp/      # every run below, plus summary.csv/json
+```
+
+The table holds one row per run, best first. It shows the metrics of the epoch with the best mask
+mAP50-95, taken from `results.csv`. Runs without a `results.csv` yet are listed as skipped. The mAP
+of a 2-class run is the mean over `axle` and `lift_axle`, while a 1-class run counts all axles as
+one class. The two numbers are therefore not the same measure.
+
 ## Inference
 
 All in one: render, predict, write the prelabels.
