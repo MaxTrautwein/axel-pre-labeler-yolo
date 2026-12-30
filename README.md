@@ -65,6 +65,16 @@ Train with Ultralytics:
 uv run yolo segment train data=data/axles/data.yaml model=yolo26n-seg.pt imgsz=1280 rect=True device=0
 ```
 
+To train one class, with lift axles counted as axles, add `single_cls=True`. The dataset stays the
+same:
+
+```bash
+uv run yolo segment train data=data/axles/data.yaml model=yolo26n-seg.pt imgsz=1280 rect=True device=0 single_cls=True
+```
+
+Such a model only predicts class 0, so `predict` and `to-prelabel` write every axle as `axle`. Lift
+axles then have to be marked by hand in the labeler.
+
 ## Image variants
 
 The image can be rendered from another point source and coloured another way. The defaults give the
